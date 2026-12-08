@@ -144,7 +144,7 @@ def _pin_cpu(config: Dict[str, Any]) -> None:
 
     配 `agibot.cpu` 才生效；设失败（cgroup cpuset 不含这些核）只告警不拦启动。
     """
-        # 这份 json 里三个底盘的配置块都在；只认 agibot，别把珞石/天机钉到 1-2。
+    if str(config.get("adapter") or "").strip().lower() != "agibot":
         return
     agi = config.get("agibot") if isinstance(config.get("agibot"), dict) else {}
     spec = str(agi.get("cpu") or "").strip()
