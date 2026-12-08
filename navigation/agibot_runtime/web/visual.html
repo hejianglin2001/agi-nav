@@ -1,0 +1,646 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>智元 · 立体点云</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #0b0f17; overflow: hidden;
+    font: 13px/1.5 -apple-system, "Noto Sans CJK SC", "Microsoft YaHei", sans-serif; color: #dbe2ea; }
+  #cv { display: block; width: 100%; height: 100%; }
+  .hud { position: fixed; background: rgba(16, 22, 34, .82); border: 1px solid #223049;
+    border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(6px); }
+  #stat { left: 14px; top: 14px; min-width: 236px; }
+  #stat h1 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #8fb6ff; letter-spacing: .5px; }
+  #stat .row { display: flex; justify-content: space-between; gap: 14px; color: #94a3b8; }
+  #stat .row b { color: #e2e8f0; font-weight: 500; font-variant-numeric: tabular-nums; }
+  #stat .warn { color: #fbbf24; }
+  #stat .bad { color: #f87171; }
+  #stat .sep { height: 1px; background: #1e2a3d; margin: 7px 0; }
+  #tools { left: 14px; bottom: 14px; display: flex; gap: 6px; flex-wrap: wrap; padding: 8px; max-width: 64vw; }
+  #tools button { background: #17203300; color: #cbd5e1; border: 1px solid #2a3a55; border-radius: 7px;
+    padding: 5px 10px; cursor: pointer; font: inherit; }
+  #tools button.on { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+  #costopts { right: 14px; bottom: 14px; width: 250px; }
+  #costopts h1 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: #8fb6ff; letter-spacing: .5px; }
+  #costopts .row { display: flex; justify-content: space-between; color: #94a3b8; margin-top: 6px; }
+  #costopts .row b { color: #e2e8f0; font-weight: 500; font-variant-numeric: tabular-nums; }
+  #costopts input[type=range] { width: 100%; margin: 2px 0 0; accent-color: #3b82f6; height: 16px; }
+  #tip { right: 14px; top: 14px; color: #64748b; text-align: right; max-width: 340px; }
+  #tip code { color: #93b4f5; }
+  #tip .k { color: #94a3b8; }
+</style>
+<script type="importmap">
+  {"imports": {"three": "/visual/vendor/three.module.js"}}
+</script>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="hud" id="stat">
+  <h1>立体点云</h1>
+  <div class="row"><span>前雷达</span><b id="n-front">—</b></div>
+  <div class="row"><span>后雷达</span><b id="n-back">—</b></div>
+  <div class="row"><span>3D 代价图</span><b id="n-cost">未开</b></div>
+  <div class="row"><span>刷新</span><b id="n-fps">—</b></div>
+  <div class="sep"></div>
+  <div class="row"><span>定位</span><b id="n-loc">—</b></div>
+  <div class="row"><span>车头 1.2m</span><b id="n-guard">—</b></div>
+  <div class="row"><span>位姿</span><b id="n-pose">—</b></div>
+</div>
+
+<div class="hud" id="tools">
+  <button id="btn-cost" type="button">3D 代价图</button>
+  <button id="btn-height" class="on" type="button">高度着色</button>
+  <button id="btn-front" class="on" type="button">前雷达</button>
+  <button id="btn-back" class="on" type="button">后雷达</button>
+  <button id="btn-ground" class="on" type="button">贴地云</button>
+  <button id="btn-robot" class="on" type="button">车体</button>
+  <button id="btn-pause" type="button">暂停</button>
+  <button id="btn-reset" type="button">复位视角</button>
+</div>
+
+<div class="hud" id="costopts">
+  <h1>代价图参数 <span id="co-tag" style="color:#64748b;font-weight:400">内存，不落配置</span></h1>
+  <div class="row"><span>最低高度 z_min</span><b id="co-zmin-v">—</b></div>
+  <input id="co-zmin" type="range" min="0" max="1.5" step="0.05">
+  <div class="row"><span>最高高度 z_max</span><b id="co-zmax-v">—</b></div>
+  <input id="co-zmax" type="range" min="0.2" max="3" step="0.05">
+  <div class="row"><span>山包半径 inflate</span><b id="co-infl-v">—</b></div>
+  <input id="co-infl" type="range" min="0.1" max="2" step="0.05">
+</div>
+
+<div class="hud" id="tip">
+  <div><span class="k">左键拖</span> 旋转 · <span class="k">右键拖</span> 平移 · <span class="k">滚轮</span> 缩放</div>
+  <div>GDK <code>/lidar/livox_front</code> + <code>/lidar/livox_back</code>，base_link 系，车体在原点</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '/visual/vendor/OrbitControls.js';
+
+// ---------------------------------------------------------------------------
+// 坐标系：雷达/GDK 是 **x前 / y左 / z上**，而 three.js 和 OrbitControls 都按
+// y-up 设计。以前把相机 up 设成 (0,0,1) 硬掰过来，代价是 OrbitControls 的
+// 方位角永远差一个象限 —— 表现就是"往右拖它往上转，方向跟想的不一样"。
+//
+// 现在的做法：建一个 world 组整体绕 X 转 -90°，把数据装进去。数据里的
+// z(上) 变成世界 y(上)，y(左) 变成世界 -z，相机用默认 up=(0,1,0)。
+// 拖动的手感就是原生 OrbitControls 的手感，一行特殊处理都不用。
+// ---------------------------------------------------------------------------
+const cv = document.getElementById('cv');
+const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+// 点云几万个点，DPR 拉满在笔记本上就是发热；1.5 已经看不出颗粒。
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight, false);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0f17);
+
+const world = new THREE.Group();
+world.rotation.x = -Math.PI / 2;
+scene.add(world);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 220);
+const HOME = new THREE.Vector3(3.6, 3.0, 4.8);      // 世界系（y 朝上）
+const TARGET = new THREE.Vector3(0, 0.9, 0);
+camera.position.copy(HOME);
+camera.lookAt(TARGET);
+
+// ---- HUD / 数据 ----------------------------------------------------------
+const hud = {
+  front: document.getElementById('n-front'),
+  back: document.getElementById('n-back'),
+  cost: document.getElementById('n-cost'),
+  fps: document.getElementById('n-fps'),
+  loc: document.getElementById('n-loc'),
+  guard: document.getElementById('n-guard'),
+  pose: document.getElementById('n-pose'),
+};
+
+function setCostHud(text, cls) {
+  hud.cost.textContent = text;
+  hud.cost.className = cls || '';
+}
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(TARGET);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxDistance = 50;
+controls.minDistance = 0.6;
+// 默认 rotateSpeed=1、屏幕方向跟随指针位移方向；保持默认就是"拖哪转哪"。
+controls.update();
+
+// 地面：world 的 y=0 就是数据的 z=0，所以网格放 scene 里（不放进 world）。
+const grid = new THREE.GridHelper(40, 20, 0x1e2a3d, 0x16202f);
+scene.add(grid);
+for (const r of [1, 2, 5, 10]) {
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(r - 0.012, r + 0.012, 128),
+    new THREE.MeshBasicMaterial({ color: 0x24384f, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.001;
+  scene.add(ring);
+}
+
+// ---- 高度配色 ------------------------------------------------------------
+const STOPS = [
+  [-0.9, [0.10, 0.20, 0.85]], [0.0, [0.05, 0.55, 0.95]], [0.6, [0.10, 0.85, 0.65]],
+  [1.2, [0.65, 0.90, 0.15]], [1.8, [0.98, 0.72, 0.08]], [2.6, [0.92, 0.22, 0.15]],
+];
+// three 默认开启色彩管理：顶点色被当成**线性**色，直接塞 sRGB 数值会整体发白
+// （红变粉、灰变浅灰）。这里在出口先转线性，视觉才和调色板一致。
+function lin(c) {
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+function hColor(z, out, at) {
+  let i = 0;
+  while (i < STOPS.length - 2 && z > STOPS[i + 1][0]) i++;
+  const [z0, c0] = STOPS[i], [z1, c1] = STOPS[i + 1];
+  const t = Math.max(0, Math.min(1, (z - z0) / (z1 - z0 || 1)));
+  out[at] = lin(c0[0] + (c1[0] - c0[0]) * t);
+  out[at + 1] = lin(c0[1] + (c1[1] - c0[1]) * t);
+  out[at + 2] = lin(c0[2] + (c1[2] - c0[2]) * t);
+}
+
+// 代价 → 颜色：和厂家那张图一个语言 —— 远处灰、近处黄、贴身橙、核心红。
+const COST_STOPS = [
+  [0.00, [0.62, 0.64, 0.68]],
+  [0.15, [0.97, 0.89, 0.42]],
+  [0.40, [0.97, 0.62, 0.16]],
+  [0.70, [0.93, 0.28, 0.11]],
+  [1.00, [0.80, 0.06, 0.06]],
+];
+function costColor(c, out, at) {
+  let i = 0;
+  while (i < COST_STOPS.length - 2 && c > COST_STOPS[i + 1][0]) i++;
+  const [c0, a] = COST_STOPS[i], [c1, b] = COST_STOPS[i + 1];
+  const t = Math.max(0, Math.min(1, (c - c0) / (c1 - c0 || 1)));
+  out[at] = lin(a[0] + (b[0] - a[0]) * t);
+  out[at + 1] = lin(a[1] + (b[1] - a[1]) * t);
+  out[at + 2] = lin(a[2] + (b[2] - a[2]) * t);
+}
+
+// ---- 点云图层 ------------------------------------------------------------
+class CloudLayer {
+  constructor(name, cap, size) {
+    this.name = name;
+    this.cap = cap;
+    this.pos = new Float32Array(cap * 3);
+    this.col = new Float32Array(cap * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    geo.setDrawRange(0, 0);
+    this.geo = geo;
+    this.points = new THREE.Points(geo, new THREE.PointsMaterial({
+      size, vertexColors: true, sizeAttenuation: true,
+    }));
+    this.count = 0;
+    this.age = null;
+    this.busy = false;
+    this.on = true;
+    this.color = true;
+    world.add(this.points);
+  }
+
+  setVisible(on) {
+    this.on = on;
+    this.points.visible = on && this.count > 0;
+  }
+
+  setColored(on) {
+    this.color = on;
+    if (!on) {
+      for (let i = 0; i < this.count; i++) {
+        this.col[i * 3] = lin(0.62); this.col[i * 3 + 1] = lin(0.74); this.col[i * 3 + 2] = lin(0.92);
+      }
+      this.geo.attributes.color.needsUpdate = true;
+    }
+  }
+
+  async pull(paused) {
+    if (!this.on || paused || this.busy) return;
+    this.busy = true;
+    try {
+      const res = await fetch(`/navigation/pointcloud?src=${this.name}`, { cache: 'no-store' });
+      if (res.status === 204) { this.age = null; this.count = 0; this.geo.setDrawRange(0, 0); return; }
+      if (!res.ok) { this.age = null; return; }
+      const buf = await res.arrayBuffer();
+      const dv = new DataView(buf);
+      const n = Math.min(dv.getUint32(0, true), this.cap);
+      const age = dv.getUint32(4, true);
+      const src = new Float32Array(buf, 8, n * 3);
+      this.pos.set(src.subarray(0, n * 3));
+      if (this.color) {
+        for (let i = 0; i < n; i++) hColor(src[i * 3 + 2], this.col, i * 3);
+      } else if (n > this.count) {
+        for (let i = this.count; i < n; i++) {
+          this.col[i * 3] = lin(0.62); this.col[i * 3 + 1] = lin(0.74); this.col[i * 3 + 2] = lin(0.92);
+        }
+      }
+      this.geo.setDrawRange(0, n);
+      this.geo.attributes.position.needsUpdate = true;
+      this.geo.attributes.color.needsUpdate = true;
+      this.count = n;
+      this.age = age;
+      this.points.visible = this.on;
+    } catch (e) {
+      this.age = null;
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+const front = new CloudLayer('front', 32000, 0.028);
+const back = new CloudLayer('back', 32000, 0.028);
+
+// 贴地 freespace 云（厂家图里地面上那层灰）。只有一张，前后共用。
+const GCAP = 20000;
+const gPos = new Float32Array(GCAP * 3);
+const gCol = new Float32Array(GCAP * 3);
+const groundGeo = new THREE.BufferGeometry();
+groundGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
+groundGeo.setAttribute('color', new THREE.BufferAttribute(gCol, 3));
+groundGeo.setDrawRange(0, 0);
+const ground = new THREE.Points(groundGeo, new THREE.PointsMaterial({
+  size: 0.05, vertexColors: true, sizeAttenuation: true, transparent: true, opacity: 0.7,
+}));
+world.add(ground);
+
+// ---- 3D 代价图 -----------------------------------------------------------
+// 只把"有东西"的格子发成两个三角形拼起来的地形面，不依赖顶点 alpha ——
+// three 的 RGBA 顶点色在这套 GL 上没能把透明生效，画出来是一整块灰板。
+// 代价图本身是实体地形（厂家那张也是实心的），直接不透明更快也更稳。
+const MAX_CELLS = 16000;
+const costPos = new Float32Array(MAX_CELLS * 6 * 3);
+const costCol = new Float32Array(MAX_CELLS * 6 * 3);
+const costGeo = new THREE.BufferGeometry();
+const posAttr = new THREE.BufferAttribute(costPos, 3);
+const colAttr = new THREE.BufferAttribute(costCol, 3);
+posAttr.setUsage(THREE.DynamicDrawUsage);
+colAttr.setUsage(THREE.DynamicDrawUsage);
+costGeo.setAttribute('position', posAttr);
+costGeo.setAttribute('color', colAttr);
+costGeo.setDrawRange(0, 0);
+const costMesh = new THREE.Mesh(costGeo, new THREE.MeshBasicMaterial({
+  vertexColors: true, side: THREE.DoubleSide,
+}));
+costMesh.visible = false;
+costMesh.frustumCulled = false;
+world.add(costMesh);
+
+let costBusy = false;
+let costInfo = null;
+
+async function pullCost(paused) {
+  if (!opts.cost || paused || costBusy) return;
+  costBusy = true;
+  try {
+    const res = await fetch('/navigation/costmap3d', { cache: 'no-store' });
+    if (res.status === 204) { setCostHud('无数据', 'warn'); costMesh.visible = false; costInfo = null; return; }
+    if (!res.ok) { setCostHud('接口 ' + res.status, 'bad'); return; }
+    // 当前高度带随响应头回来：调了配置一眼能看出生效没有
+    const zmin = res.headers.get('X-Cost-Zmin') || '?';
+    const zmax = res.headers.get('X-Cost-Zmax') || '?';
+    const buf = await res.arrayBuffer();
+    const dv = new DataView(buf);
+    const magic = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3));
+    if (magic !== 'C3D1') { setCostHud('格式不对', 'bad'); return; }
+    const nx = dv.getUint16(4, true), ny = dv.getUint16(6, true);
+    const res0 = dv.getFloat32(8, true), ox = dv.getFloat32(12, true), oy = dv.getFloat32(16, true);
+    const n = nx * ny;
+    const hOff = 20, cOff = hOff + n * 4;
+    const heights = new Float32Array(buf, hOff, n);
+    const costs = new Uint8Array(buf, cOff, n);
+
+    // 每个顶点的高度 = 它那一格的最高点；代价同理。格子有东西就画一个 quad。
+    const at = (i, j) => j * nx + i;
+    const rgb = [0, 0, 0];
+    let w = 0, cells = 0;
+    for (let j = 0; j < ny - 1; j++) {
+      for (let i = 0; i < nx - 1; i++) {
+        const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+        const hs = [heights[a], heights[b], heights[c], heights[d]];
+        const cs = [costs[a], costs[b], costs[c], costs[d]];
+        const hiH = Math.max(hs[0], hs[1], hs[2], hs[3]);
+        const hiC = Math.max(cs[0], cs[1], cs[2], cs[3]) / 255;
+        if (hiC <= 0.03) continue;                     // 空地/山脚不画，山包之间保持平地
+        if (cells >= MAX_CELLS) { j = ny; break; }
+        cells++;
+        const x0 = ox + i * res0, x1 = x0 + res0;
+        const y0 = oy + j * res0, y1 = y0 + res0;
+        const quad = [[x0, y0, hs[0], cs[0]], [x1, y0, hs[1], cs[1]],
+                      [x0, y1, hs[2], cs[2]], [x1, y1, hs[3], cs[3]]];
+        for (const tri of [[0, 2, 1], [1, 2, 3]]) {     // 两个三角形
+          for (const k of tri) {
+            const q = quad[k];
+            costPos[w] = q[0];
+            costPos[w + 1] = q[1];
+            costPos[w + 2] = q[2];
+            costColor(q[3] / 255, rgb, 0);
+            costCol[w] = rgb[0];
+            costCol[w + 1] = rgb[1];
+            costCol[w + 2] = rgb[2];
+            w += 3;
+          }
+        }
+      }
+    }
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    costGeo.setDrawRange(0, w / 3);
+    costGeo.computeBoundingSphere();
+    costMesh.visible = true;
+    costInfo = { nx, ny, cells };
+    setCostHud(`${cells.toLocaleString()} 格 · z ${zmin}–${zmax}m`, '');
+  } catch (e) {
+    setCostHud('取失败', 'bad');
+  } finally {
+    costBusy = false;
+  }
+}
+
+// ---- 车体：只画底盘（base + 躯干 + 轮），不带手臂/头 -----------------------
+// 导出时就已经只留了这些 link，这里不再做筛选。
+const placeholder = new THREE.Group();
+{
+  const geo = new THREE.BoxGeometry(0.62, 0.55, 1.30);
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+    color: 0x9aa7b8, transparent: true, opacity: 0.22,
+  }));
+  mesh.position.z = 0.65;
+  placeholder.add(mesh);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo),
+    new THREE.LineBasicMaterial({ color: 0xcbd5e1 }));
+  edges.position.z = 0.65;
+  placeholder.add(edges);
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.30, 16),
+    new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  nose.rotation.z = -Math.PI / 2;
+  nose.position.set(0.46, 0, 0.35);
+  placeholder.add(nose);
+}
+world.add(placeholder);
+
+let model = null;
+(async () => {
+  try {
+    const { GLTFLoader } = await import('/visual/vendor/GLTFLoader.js');
+    const gltf = await new GLTFLoader().loadAsync('/visual/robot.glb');
+    model = gltf.scene;
+    // URDF 是 x前/y左/z上，正好是 world 组的局部系，不做任何轴变换。
+    model.traverse((o) => {
+      if (!o.isMesh) return;
+      // STL 导出时**没有带法线**，glb 里也就没有。之前用 Lambert 材质，光照
+      // 计算拿不到法线，整个车体被算成纯黑 —— 这就是"底盘模型是黑的"。
+      if (!o.geometry.attributes.normal) o.geometry.computeVertexNormals();
+      // DoubleSide 是必须的：STL 是从 CAD 导的，绕序不完全一致，单面渲染
+      // 会随机漏面（就是"一个一个洞"）。法线是反的没法救，所以干脆不用光照
+      // 材质：Basic 材质跟法线/灯光无关，永远出纯白。形状靠叠一层棱边线看。
+      o.material = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0.96, side: THREE.DoubleSide,
+      });
+      o.frustumCulled = false;
+      if (o.geometry.attributes.position.count < 300000) {
+        const edges = new THREE.LineSegments(
+          new THREE.EdgesGeometry(o.geometry, 30),
+          new THREE.LineBasicMaterial({
+            color: 0x8b9bb0, transparent: true, opacity: 0.5,
+          }),
+        );
+        edges.frustumCulled = false;
+        o.add(edges);
+      }
+    });
+    world.add(model);
+    placeholder.visible = false;
+  } catch (e) {
+    console.warn('glb 加载失败，退回方块占位', e);
+  }
+})();
+scene.add(new THREE.AmbientLight(0xffffff, 1.1));
+scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 2.2));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.5);
+keyLight.position.set(4, 6, 3);
+scene.add(keyLight);
+
+// ---- 开关 ----------------------------------------------------------------
+const opts = { cost: false, height: true, ground: true, robot: true, pause: false };
+
+function applyOpts() {
+  ground.visible = opts.ground;
+  placeholder.visible = opts.robot && !model;
+  if (model) model.visible = opts.robot;
+  front.setColored(opts.height);
+  back.setColored(opts.height);
+  costMesh.visible = opts.cost && !!costInfo;
+  if (!opts.cost) setCostHud('未开', '');
+}
+
+function bindButton(id, fn) {
+  const el = document.getElementById(id);
+  el.onclick = () => fn(el);
+}
+bindButton('btn-cost', (el) => {
+  opts.cost = !opts.cost;
+  el.classList.toggle('on', opts.cost);
+  if (opts.cost) { setCostHud('拉取中…', 'warn'); pullCost(false); }
+  else { costInfo = null; applyOpts(); }
+});
+bindButton('btn-height', (el) => {
+  opts.height = !opts.height;
+  el.classList.toggle('on', opts.height);
+  applyOpts();
+});
+bindButton('btn-front', (el) => {
+  front.setVisible(!front.on);
+  el.classList.toggle('on', front.on);
+});
+bindButton('btn-back', (el) => {
+  back.setVisible(!back.on);
+  el.classList.toggle('on', back.on);
+});
+bindButton('btn-ground', (el) => {
+  opts.ground = !opts.ground;
+  el.classList.toggle('on', opts.ground);
+  applyOpts();
+});
+bindButton('btn-robot', (el) => {
+  opts.robot = !opts.robot;
+  el.classList.toggle('on', opts.robot);
+  applyOpts();
+});
+bindButton('btn-pause', (el) => {
+  opts.pause = !opts.pause;
+  el.classList.toggle('on', opts.pause);
+});
+bindButton('btn-reset', () => {
+  camera.position.copy(HOME);
+  controls.target.copy(TARGET);
+  controls.update();
+});
+applyOpts();
+
+// ---- 代价图参数滑块 -------------------------------------------------------
+// 改的是服务端 viz._opts（内存），不写 config/navigation.json，重启回配置值。
+const co = {
+  zmin: document.getElementById('co-zmin'),
+  zmax: document.getElementById('co-zmax'),
+  infl: document.getElementById('co-infl'),
+  zminV: document.getElementById('co-zmin-v'),
+  zmaxV: document.getElementById('co-zmax-v'),
+  inflV: document.getElementById('co-infl-v'),
+};
+let coTimer = 0;
+
+function fillCostOpts(o) {
+  if (!o) return;
+  co.zmin.value = o.z_min; co.zminV.textContent = Number(o.z_min).toFixed(2) + ' m';
+  co.zmax.value = o.z_max; co.zmaxV.textContent = Number(o.z_max).toFixed(2) + ' m';
+  co.infl.value = o.inflate; co.inflV.textContent = Number(o.inflate).toFixed(2) + ' m';
+}
+
+async function pushCostOpts() {
+  const body = {
+    z_min: Number(co.zmin.value),
+    z_max: Number(co.zmax.value),
+    inflate: Number(co.infl.value),
+  };
+  try {
+    const res = await fetch('/navigation/costmap3d/options', {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return;
+    const d = await res.json();
+    // 回填服务端生效值：z_min >= z_max 时后端会互换，滑块跟着走
+    fillCostOpts(d.options);
+  } catch (e) { /* 车忙时拖滑块不影响别的 */ }
+  if (opts.cost) pullCost(false);          // 立刻按新参数重算，不等 2Hz 那一拍
+}
+
+function onCostSlider() {
+  co.zminV.textContent = Number(co.zmin.value).toFixed(2) + ' m';
+  co.zmaxV.textContent = Number(co.zmax.value).toFixed(2) + ' m';
+  co.inflV.textContent = Number(co.infl.value).toFixed(2) + ' m';
+  clearTimeout(coTimer);
+  coTimer = setTimeout(pushCostOpts, 200);   // 拖动时别每像素打一次请求
+}
+
+co.zmin.oninput = onCostSlider;
+co.zmax.oninput = onCostSlider;
+co.infl.oninput = onCostSlider;
+
+(async () => {
+  try {
+    const res = await fetch('/navigation/costmap3d/options', { cache: 'no-store' });
+    if (!res.ok) return;
+    fillCostOpts((await res.json()).options);
+  } catch (e) { /* 老版本没这个接口，滑块停默认 */ }
+})();
+
+// ---- HUD ----------------------------------------------------------------
+function setCloudHud(el, layer) {
+  if (layer.age === null) {
+    el.textContent = layer.on ? '无数据' : '已关';
+    el.className = layer.on ? 'warn' : '';
+    return;
+  }
+  el.textContent = `${layer.count.toLocaleString()} 点 · ${layer.age} ms`;
+  el.className = layer.age > 800 ? 'warn' : '';
+}
+
+let frames = 0, fpsAt = performance.now();
+
+async function pullView() {
+  try {
+    const res = await fetch('/navigation/view', { cache: 'no-store' });
+    if (!res.ok) return;
+    const d = await res.json();
+    const nav = d.navigation || {};
+    const loc = nav.loc || {};
+    // 判据和网页 console（app.js locGood）一致：有置信度就算定上，不看 loc_state
+    const good = !!(loc.ok && Number(loc.confidence) > 0);
+    hud.loc.textContent = good ? '已定位 · ' + loc.confidence : '未定位';
+    hud.loc.className = good ? '' : 'warn';
+
+    const g = nav.guard || {};
+    if (g.dist != null) {
+      hud.guard.textContent = Number(g.dist).toFixed(2) + ' m' + (g.blocked ? ' 挡住' : '');
+      hud.guard.className = g.blocked ? 'bad' : '';
+    } else {
+      hud.guard.textContent = g.why || '—';
+      hud.guard.className = 'warn';
+    }
+
+    const p = nav.pose || {};
+    hud.pose.textContent = (p.ok === false || p.x == null) ? '—'
+      : `x ${Number(p.x).toFixed(2)} y ${Number(p.y).toFixed(2)} yaw ${(Number(p.yaw) * 57.2958).toFixed(0)}°`;
+
+    // 贴地点云：本地栅格下标，原点在正中（见 app.js drawScan 的注释）
+    const c = nav.cloud || {};
+    if (opts.ground && c.ok && c.points && c.points.length) {
+      const res0 = Number(c.res) || 0.05, gw = Number(c.grid_w), gh = Number(c.grid_h);
+      if (gw > 0 && gh > 0) {
+        const pts = c.points, m = Math.min(pts.length, GCAP);
+        for (let i = 0; i < m; i++) {
+          gPos[i * 3] = (pts[i][0] - gw / 2) * res0;
+          gPos[i * 3 + 1] = -(pts[i][1] - gh / 2) * res0;
+          gPos[i * 3 + 2] = 0.015;
+          gCol[i * 3] = lin(0.36); gCol[i * 3 + 1] = lin(0.44); gCol[i * 3 + 2] = lin(0.56);
+        }
+        groundGeo.setDrawRange(0, m);
+        groundGeo.attributes.position.needsUpdate = true;
+        groundGeo.attributes.color.needsUpdate = true;
+      }
+    }
+  } catch (e) { /* 页面先开着，接口慢一点不要紧 */ }
+}
+
+// 两路各自 5Hz，后雷达错开 100ms 起步，别让两条请求同时打到车上
+setInterval(() => {
+  front.pull(opts.pause).then(() => { setCloudHud(hud.front, front); frames++; });
+}, 200);
+setTimeout(() => {
+  setInterval(() => {
+    back.pull(opts.pause).then(() => { setCloudHud(hud.back, back); frames++; });
+  }, 200);
+}, 100);
+// 代价图 2Hz：它是 161×161 的高度场，不需要和点云一样快
+setInterval(() => pullCost(opts.pause), 500);
+setInterval(pullView, 1000);
+pullView();
+
+function tick(now) {
+  const dt = now - fpsAt;
+  if (dt > 1000) {
+    hud.fps.textContent = (frames * 1000 / dt).toFixed(1) + ' Hz';
+    frames = 0; fpsAt = now;
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight, false);
+});
+
+// 调试钩子：控制台里可直接算包围盒、检查代价图
+//   const b = new __view.THREE.Box3().setFromObject(__view.model)
+window.__view = {
+  scene, world, camera, controls, renderer, THREE,
+  get model() { return model; }, get cost() { return costInfo; },
+};
+</script>
+</body>
+</html>

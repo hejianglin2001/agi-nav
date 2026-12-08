@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>智元导航</title>
+<link rel="stylesheet" href="/app.css">
+<header>
+  <div class="brand">
+    <div class="mark">G2</div>
+    <div>
+      <h1>导航控制台</h1>
+      <p id="hint">正在连接</p>
+    </div>
+  </div>
+</header>
+<div class="busy" id="busy" hidden>
+  <div class="busy-card">
+    <div class="busy-ring"></div>
+    <div class="busy-title" id="busy-title">正在应用…</div>
+    <div class="busy-step" id="busy-step"></div>
+  </div>
+</div>
+<main>
+  <section class="map-card">
+    <div class="map-head">
+      <span id="map-title">地图</span>
+      <span class="zoom">
+        <button id="zoom-out" type="button">−</button>
+        <button id="zoom-in" type="button">+</button>
+        <span id="map-meta"></span>
+      </span>
+    </div>
+    <div class="stage" id="stage"><div class="sheet" id="sheet"></div></div>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--occupied)"></i>障碍</span>
+      <span><i class="swatch" style="background:var(--free)"></i>空地</span>
+      <span><i class="swatch" style="background:var(--unknown)"></i>未知</span>
+      <span id="resolution"></span>
+    </div>
+  </section>
+  <aside class="side">
+    <h2>手动遥控</h2>
+    <button id="mode" type="button">切手动</button>
+    <div class="meters" id="speed-panel">
+      <label class="meter">
+        <em>导航最高速度</em>
+        <strong id="nav-read">0.40<small>m/s</small></strong>
+        <input id="nav-speed" type="range" min="0.1" max="1" step="0.05" value="0.4">
+      </label>
+      <label class="meter">
+        <em>手动线速度</em>
+        <strong id="lin-read">0.30<small>m/s</small></strong>
+        <input id="lin" type="range" min="0.05" max="1" step="0.05" value="0.3">
+      </label>
+      <label class="meter">
+        <em>手动角速度</em>
+        <strong id="ang-read">0.50<small>rad/s</small></strong>
+        <input id="ang" type="range" min="0.05" max="2" step="0.05" value="0.5">
+      </label>
+    </div>
+    <p class="empty" id="nav-speed-note">导航速度改规划器限速，不切手动也能调。GDK 去点本身不带速度字段。最后几厘米的末端对齐固定 ≤0.15m/s，不会再冲过点。</p>
+    <h2>避障</h2>
+    <p class="empty" id="avoid-note">当前：读取中…</p>
+    <label class="meter">
+      <em>膨胀半径</em>
+      <strong id="inflate-read">0.85<small>m</small></strong>
+      <input id="inflate-radius" type="range" min="0.25" max="1.2" step="0.05" value="0.85">
+    </label>
+    <p class="empty">离障碍多远开始绕。低于约 0.36m 没收益，车体碰撞球会挡住。改完要重启导航才生效。</p>
+    <label class="switch-row">
+      <span>3D 避障<small>关掉后贴障不再等 5s，能直接过；车会更贴近障碍</small></span>
+      <span class="spin" id="avoid-3d-spin" hidden></span>
+      <input id="avoid-3d" type="checkbox" role="switch">
+      <i class="switch"></i>
+    </label>
+    <label class="switch-row">
+      <span>二次微调<small>关掉后差几厘米也不补，只看官方规划器自己走到哪（立即生效，不重启）</small></span>
+      <input id="micro-on" type="checkbox" role="switch">
+      <i class="switch"></i>
+    </label>
+    <div id="drive">
+      <div class="dpad">
+        <button class="hold fwd" type="button" data-vx="1"><b>↑</b><span>前进</span></button>
+        <button class="hold turn-l" type="button" data-wz="1"><b>↺</b><span>左转</span></button>
+        <button class="hold left" type="button" data-vy="1"><b>←</b><span>左移</span></button>
+        <button class="hold right" type="button" data-vy="-1"><b>→</b><span>右移</span></button>
+        <button class="hold turn-r" type="button" data-wz="-1"><b>↻</b><span>右转</span></button>
+        <button class="hold back" type="button" data-vx="-1"><b>↓</b><span>后退</span></button>
+      </div>
+    </div>
+    <p class="empty" id="teleop-note">遥控不避障，松手即停。退出手动会停车并尽量释放底盘。</p>
+    <h2>定位</h2>
+    <div id="loc"></div>
+    <h2>当前位置</h2>
+    <div id="pose"></div>
+    <h2>任务</h2>
+    <div id="task"></div>
+    <h2>操作记录</h2>
+    <div class="feed-head"><span class="empty">提示都在这里，不再弹窗</span><button id="feed-clear" type="button">清空</button></div>
+    <div id="feed" class="feed" aria-live="polite"></div>
+    <h2>建图</h2>
+    <div class="tools">
+      <button id="map-start" type="button">开始建图</button>
+      <button id="hd-record" type="button" hidden>录高精度点</button>
+      <button id="map-save" type="button" hidden>保存</button>
+      <button id="map-cancel" type="button" hidden>取消</button>
+    </div>
+    <p class="empty" id="work-note" hidden></p>
+    <h2>编辑</h2>
+    <div class="tools">
+      <button id="tool-edit" type="button">编辑打点</button>
+      <button id="tool-reloc" type="button">重定位</button>
+    </div>
+    <div id="draft-box" class="draft-box" hidden>
+      <div class="stat"><span id="draft-label">落点</span><b id="draft-xy">—</b></div>
+      <div class="stat"><span>朝向</span><b id="draft-deg">0°</b></div>
+      <input id="draft-yaw" type="range" min="-180" max="180" step="0.1" value="0">
+      <input id="draft-name" type="text" placeholder="导航点名称" maxlength="32">
+      <select id="draft-type">
+        <option value="0">导航点</option>
+        <option value="1">充电点</option>
+      </select>
+      <div class="row">
+        <button id="reloc-scan" type="button" hidden>重新扫描</button>
+        <button id="draft-here" type="button">用当前位置</button>
+        <button id="draft-save" type="button">确认</button>
+      </div>
+      <p class="empty" id="draft-note">重定位会启动雷达，不依赖当前位姿。</p>
+    </div>
+    <div class="map-list">
+      <button id="map-toggle" type="button">地图</button>
+      <button id="map-del-mode" type="button" hidden>删除地图</button>
+      <div class="maps" id="maps" hidden></div>
+    </div>
+    <div class="tools" id="switch-row" hidden>
+      <button id="switch-map" type="button">切换为当前地图</button>
+      <button id="map-delete" type="button" hidden>删除此图</button>
+    </div>
+    <h2>导航模式</h2>
+    <div class="tools">
+      <button id="mode-normal" type="button" class="on">普通 · 避障</button>
+      <button id="mode-precision" type="button">高精度 · 不避障</button>
+    </div>
+    <p class="empty" id="mode-note">当前：普通导航（带避障，末端约 5cm）</p>
+    <div class="tools" id="hd-scan-row" hidden><button id="hd-scan" type="button">刷新高精度点</button></div>
+    <h2>引导点</h2>
+    <div id="points" class="empty">读取中</div>
+    <div class="tools" id="nav-stop-row" hidden><button id="nav-stop" type="button">停止导航</button></div>
+    <h2>排查日志</h2>
+    <div class="tools">
+      <button id="log-refresh" type="button">刷新日志</button>
+      <button id="log-goto" type="button">只看去点</button>
+    </div>
+    <pre id="log-box" class="log-box">点「刷新日志」查看。文件在机器人 /home/agi/nav_hmi/logs/</pre>
+  </aside>
+</main>
+<dialog id="ask">
+  <p id="ask-text"></p>
+  <div class="row">
+    <button id="ask-no" type="button">取消</button>
+    <button id="ask-yes" type="button">确认</button>
+  </div>
+</dialog>
+<dialog id="pop">
+  <p id="pop-text"></p>
+  <button id="pop-ok" type="button">知道了</button>
+</dialog>
+<script src="/app.js"></script>

@@ -1,0 +1,14 @@
+{
+  "http": {
+    "host": "0.0.0.0",
+    "port": 8001
+  },
+  "adapter": "agibot",
+  "http_timeout_sec": 8.0,
+  "agibot": {
+    "web": {"enabled": false, "host": "0.0.0.0", "port": 8877},
+    "viz": {"enabled": true, "costmap": {"z_min": 0.10, "z_max": 1.00, "inflate": 0.50}},
+    "drawing_timeout_sec": 30,
+    "cpu": "1-2"
+  }
+}

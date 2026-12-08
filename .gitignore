@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.pid
+*.log
+runtime/
+.pytest_cache/
+.venv/
+venv/
+maps/*.occupancy.json
+maps/last_pose.json

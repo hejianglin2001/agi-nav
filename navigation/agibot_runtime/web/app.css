@@ -1,0 +1,291 @@
+  :root {
+    --bg: #0c0f0e;
+    --panel: #141a17;
+    --ink: #e8f0eb;
+    --muted: #8b998f;
+    --line: rgba(232, 240, 235, 0.1);
+    --green: #c6f54e;
+    --green-ink: #14210a;
+    --key: #1c2621;
+    --amber: #f0c14a;
+    --occupied: #24302a;
+    --free: #f4f1ea;
+    --unknown: #cfc6b8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(900px 420px at 0% 0%, rgba(198, 245, 78, 0.08), transparent 55%),
+      var(--bg);
+    font: 14px/1.45 "Noto Sans SC", "PingFang SC", "Source Han Sans SC", sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 28px 10px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 36px; height: 36px; border-radius: 11px;
+    display: grid; place-items: center;
+    background: var(--green); color: var(--green-ink);
+    font-weight: 750; letter-spacing: 0.04em;
+  }
+  h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: 0.12em; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 392px;
+    gap: 18px;
+    padding: 8px 28px 24px;
+    height: calc(100vh - 72px);
+    min-width: 0;
+    overflow: hidden;
+  }
+  .map-card, .side {
+    background: linear-gradient(180deg, rgba(255,255,255,0.035), transparent 90px), var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  }
+  .map-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; padding: 16px; }
+  .map-head, .legend {
+    display: flex; justify-content: space-between; align-items: center;
+    color: var(--muted); font-size: 12px; letter-spacing: 0.04em;
+  }
+  .stage {
+    flex: 1; min-height: 0; min-width: 0;
+    position: relative;
+    margin: 12px 0; overflow: auto; border-radius: 12px;
+    background: #d6d0c6; border: 1px solid var(--line);
+  }
+  .sheet { position: relative; line-height: 0; width: max-content; }
+  .sheet img { display: block; max-width: min(100%, 980px); max-height: calc(100vh - 210px); }
+  .layer { position: absolute; inset: 0; }
+  .point { position: absolute; width: 0; height: 0; transform: translate(-50%, -50%); }
+  .robot {
+    position: absolute; width: 16px; height: 16px;
+    transform-origin: 50% 50%;
+  }
+  .robot i {
+    display: block; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 0 2px rgba(12, 15, 14, 0.65);
+  }
+  .robot i::after {
+    content: "";
+    position: absolute; left: 50%; top: 50%;
+    width: 14px; height: 6px; margin-top: -3px;
+    background: inherit;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .point b {
+    position: relative;
+    display: block; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%;
+    background: #ff7a59; box-shadow: 0 0 0 2px #141a17;
+  }
+  .point b::after {
+    content: "";
+    position: absolute; left: 6px; top: 2px;
+    width: 8px; height: 4px;
+    background: #ff7a59;
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+  }
+  .point em {
+    position: absolute; left: 12px; top: -6px;
+    font-style: normal; font-size: 10px; line-height: 1.1;
+    color: #1c1915; background: rgba(255, 252, 247, 0.88);
+    padding: 0 3px; border-radius: 2px;
+    white-space: nowrap; max-width: 64px;
+    overflow: hidden; text-overflow: ellipsis;
+    pointer-events: none;
+  }
+  .legend { gap: 14px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; border-radius: 2px; }
+  .side { width: 392px; padding: 18px 18px 12px; overflow: auto; }
+  h2 { margin: 18px 0 8px; font-size: 11px; font-weight: 650; letter-spacing: 0.16em; color: var(--muted); }
+  h2:first-child { margin-top: 0; }
+  .stat { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .stat b { font-weight: 560; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: var(--ink); cursor: pointer; }
+  #mode {
+    width: 100%; border: 0; border-radius: 12px; padding: 12px 14px;
+    background: var(--green); color: var(--green-ink); font-weight: 700; letter-spacing: 0.08em;
+  }
+  #mode.on { background: transparent; color: var(--amber); border: 1px solid var(--amber); }
+  #drive { display: none; margin-top: 12px; }
+  #drive.show { display: block; }
+  .log-box {
+    margin-top: 8px; max-height: 220px; overflow: auto; padding: 10px;
+    border: 1px solid var(--line); border-radius: 12px; background: #0c100e;
+    color: #c8d5cc; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap; word-break: break-all;
+  }
+  .feed-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .feed-head button { padding: 2px 8px; font-size: 11px; }
+  .feed {
+    max-height: 168px; min-height: 44px; overflow: auto; padding: 6px 9px;
+    border: 1px solid var(--line); border-radius: 12px; background: #0c100e;
+    font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    word-break: break-word;
+  }
+  .feed:empty::before { content: "还没有操作。"; color: var(--muted); }
+  .feed > div { display: flex; gap: 8px; padding: 1px 0; }
+  .feed time { color: var(--muted); flex: none; }
+  .feed span { color: #c8d5cc; }
+  .feed .ok span { color: var(--green); }
+  .feed .err span { color: #ff8d7a; }
+  .map-list {
+    margin-top: 16px; border: 1px solid var(--line); border-radius: 12px; background: #101613;
+  }
+  .map-list > button {
+    width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink);
+    padding: 10px 12px; border-radius: 12px;
+  }
+  #map-del-mode { color: var(--amber); border-top: 1px solid var(--line); border-radius: 0; }
+  #map-delete { color: var(--amber); border-color: rgba(240, 193, 74, 0.45); }
+  .maps {
+    display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow: auto;
+    padding: 0 8px 8px;
+  }
+  .maps button {
+    text-align: left; border: 0; background: transparent; color: var(--ink);
+    border-radius: 8px; padding: 8px 10px;
+  }
+  .maps button.on { background: var(--green); color: var(--green-ink); }
+  .dpad {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: 68px 68px 68px;
+    gap: 8px;
+  }
+  .hold {
+    border: 1px solid var(--line); background: var(--key); border-radius: 14px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .hold b { font-size: 18px; font-weight: 500; line-height: 1; }
+  .hold span { font-size: 12px; color: var(--muted); }
+  .hold.fwd { grid-row: 1; grid-column: 2 / span 2; }
+  .hold.turn-l { grid-row: 2; grid-column: 1; }
+  .hold.left { grid-row: 2; grid-column: 2; }
+  .hold.right { grid-row: 2; grid-column: 3; }
+  .hold.turn-r { grid-row: 2; grid-column: 4; }
+  .hold.back { grid-row: 3; grid-column: 2 / span 2; }
+  .hold:active, .hold.down { background: var(--green); color: var(--green-ink); border-color: var(--green); }
+  .hold.down span, .hold:active span { color: var(--green-ink); }
+  .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .meter {
+    background: #101613; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 8px;
+  }
+  .meter em { display: block; color: var(--muted); font-style: normal; font-size: 11px; letter-spacing: 0.08em; }
+  .meter strong { display: block; margin: 4px 0 6px; font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .meter strong small { margin-left: 4px; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .meter input { width: 100%; accent-color: var(--green); }
+  .avoid { display: flex; gap: 8px; margin-top: 12px; }
+  .avoid select {
+    flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--panel); color: inherit; font: inherit;
+  }
+  .avoid button {
+    padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--panel); color: inherit; font: inherit; cursor: pointer;
+  }
+  .avoid button:disabled { opacity: 0.5; cursor: default; }
+  /* 滑动开关：3D 避障。用原生 checkbox 保证可访问性，视觉靠 ::before 滑块。 */
+  .switch-row {
+    display: flex; align-items: center; gap: 12px; margin-top: 12px;
+    cursor: pointer; user-select: none;
+  }
+  .switch-row > span { flex: 1; min-width: 0; }
+  .switch-row small { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; }
+  .switch-row input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .switch {
+    position: relative; flex: none; width: 46px; height: 26px; border-radius: 13px;
+    background: var(--line); transition: background 0.15s ease;
+  }
+  .switch::before {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--panel);
+    transition: transform 0.15s ease;
+  }
+  .switch-row input:checked ~ .switch { background: var(--green); }
+  .switch-row input:checked ~ .switch::before { transform: translateX(20px); }
+  .switch-row input:focus-visible ~ .switch { outline: 2px solid var(--green); outline-offset: 2px; }
+  .switch-row input:disabled ~ .switch { opacity: 0.45; }
+  /* 改 3D 开关要重启导航（约 5s），这段时间给个转圈，别让页面看着像卡死 */
+  .spin {
+    flex: none; width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid var(--line); border-top-color: var(--green);
+    animation: navhmi-spin 0.7s linear infinite;
+  }
+  .spin[hidden] { display: none; }
+  @keyframes navhmi-spin { to { transform: rotate(360deg); } }
+  /* 切 3D / 改避障参数要重启导航（+可能再重启 nav_hmi），一共 5~15s。
+     只在开关旁边转个小圈太容易被忽略，用户以为没反应就狂点。
+     改成半透明遮罩 + 大圈 + 阶段文字，明确告诉他"在忙，别重复点"。 */
+  .busy {
+    position: fixed; inset: 0; z-index: 50;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(12, 14, 18, 0.62); backdrop-filter: blur(2px);
+  }
+  .busy[hidden] { display: none; }
+  .busy-card {
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    padding: 26px 34px; border-radius: 16px;
+    background: var(--key); border: 1px solid var(--line);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+    min-width: 240px; text-align: center;
+  }
+  .busy-ring {
+    width: 38px; height: 38px; border-radius: 50%;
+    border: 3px solid var(--line); border-top-color: var(--green);
+    animation: navhmi-spin 0.8s linear infinite;
+  }
+  .busy-title { font-size: 15px; font-weight: 600; }
+  .busy-step { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  @media (prefers-reduced-motion: reduce) {
+    .busy-ring { animation-duration: 2.4s; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spin { animation-duration: 2.4s; }
+  }
+  .points { margin: 0; padding: 0; list-style: none; }
+  .points li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .points li.editing { flex-wrap: wrap; }
+  .points li.editing input[type="text"] { flex: 1; min-width: 88px; }
+  .points li.editing input[type="range"] { flex: 1 1 110px; }
+  .points li span:nth-child(2) { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .zoom, .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  .zoom button, .tools button, .draft-box button, .points button {
+    border: 1px solid var(--line); background: var(--key); color: var(--ink);
+    border-radius: 10px; padding: 8px 12px;
+  }
+  .tools button.on { background: var(--green); color: var(--green-ink); border-color: var(--green); }
+  /* 删点的按钮别跟「去这里」一样显眼，免得手滑点错。 */
+  .points button.del { color: var(--red, #c0392b); padding: 8px 10px; }
+  dialog {
+    border: 0; border-radius: 16px; padding: 22px 22px 16px; max-width: 320px;
+    background: var(--panel); color: var(--ink);
+  }
+  dialog p { margin: 0 0 16px; line-height: 1.5; }
+  dialog .row { display: flex; gap: 8px; }
+  dialog .row button { flex: 1; }
+  dialog button {
+    border: 0; border-radius: 10px; padding: 8px 14px; background: var(--green); color: var(--green-ink);
+  }
+  #ask-no { background: var(--key); color: var(--ink); border: 1px solid var(--line); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .draft-box {
+    margin-top: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #101613;
+  }
+  .draft-box input[type="text"], .draft-box select {
+    width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: #0c100e; color: var(--ink);
+  }
+  .draft-box .row { display: flex; gap: 8px; margin-top: 8px; }
+  .draft-box .row button { flex: 1; }
+  .empty { color: var(--muted); font-size: 12px; }
+  .err { color: #ff8d7a; }

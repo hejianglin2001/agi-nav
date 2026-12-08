@@ -1,0 +1,304 @@
+# 智元（AgiBot GDK）底盘全部参数。改完必须重启 nav 才生效；
+# 只有 vendor.nav_param_files 那几项需要重启底盘导航进程。
+#
+# 这份文件从 nav_hmi 的 config/navhmi.yaml 搬过来，内容一字未改，只调整了两处：
+#   · 删掉上游接口 8001 那段：现在由 nav 的 NavigationService 统一提供，
+#     幂等、请求持久化、状态机都在 nav 里，智元这边不再自己维护一份。
+#   · 运行期文件（限速、点位坐标系、导航模式、上次位姿）从仓库根挪到 runtime/agibot/，
+#     这些是现场数据，不跟源码一起进 git。
+#
+# 写法约定（由 navigation/agibot_runtime/config.py 解释）：
+#   · 分组只是为了好找，加载后一律摊平成大写的模块常量：config.MICRO_SPEED_MAX。
+#   · "./xxx" 开头的字符串 = 相对 nav 仓库根目录。
+#   · "${NAME}" 引用本文件里别的参数，例：${params_dir}/common/controller_server.yaml
+#   · 标了 [可调] 的是现场调参项，其余是路径/常量，一般别动。
+
+# ---------------------------------------------------------------- 服务监听
+server:
+  HOST: "0.0.0.0"           # 监听地址，0.0.0.0 = 允许局域网访问（平板/电脑都能开）
+  PORT: 8877                # 网页端口，访问 http://<机器人IP>:8877/
+
+
+# ---------------------------------------------------------------- 日志与持久化
+paths:
+  # 调试用流水日志：每次去点/定位/微调都写一行，排查问题时先看它（也是网页日志框的来源）
+  TRACE_FILE: "/tmp/nav_hmi_trace.log"
+  LOG_DIR: "./runtime/agibot/logs"
+  # odom→地图系的标定结果。重定位成功时学一次，重启不丢
+  CAL_FILE: "/tmp/nav_hmi_pose_cal.json"
+  # 建图原点（栅格坐标系原点），建图/保存后要跟地图对上
+  ORIGIN_FILE: "/tmp/nav_hmi_map_origin.json"
+  # 保存地图那一刻的位姿，保存后图标以它为锚点跟里程计增量
+  SAVE_MARK_FILE: "/tmp/nav_hmi_save_mark.json"
+  # 网页上设的导航限速（0.1~1.0 m/s），重启后保留
+  NAV_SPEED_FILE: "./runtime/agibot/nav_speed.json"
+  # 二次微调总开关的状态（true/false），重启后保留
+  MICRO_FILE: "./runtime/agibot/micro.json"
+  # 每个导航点是用哪套坐标写的（page / odom），避免每次都靠猜
+  POINTS_FRAME_FILE: "./runtime/agibot/points_frame.json"
+  # 导航模式（普通/高精度）。重启后保留，否则每次部署都退回普通，用户得重切一遍。
+  NAV_MODE_FILE: "./runtime/agibot/nav_mode.json"
+  # 上一次重定位成功的位姿。tagloc 重启后位姿必然丢失（它不持久化），
+  # 有这份记录就能在重启后自动尝试一次，省得每次都得手动点重定位。
+  HD_LAST_POSE_FILE: "./runtime/agibot/hd_last_pose.json"
+  # nav_hmi 时代的运行期状态文件目录。上面这些文件从 nav_hmi/ 搬到了 runtime/agibot/，
+  # 部署时一定要一起搬：点位坐标标记（POINTS_FRAME_FILE）丢了，读点时就会靠栅格去猜，
+  # 猜反了目标点会被镜像到原点另一侧（187 的点 2 实测偏 1m，看着就像"图串了"）。
+  # nav 启动时把缺的几个文件从这里拷一次，拷过/目标已存在就不动。
+  LEGACY_STATE_DIR: "/home/agi/nav_hmi"
+  # 普通模式（非高精度）定上时的位姿，同样用途：程序重启后拿它续一地定位。
+  # 注意它记的是普通地图坐标系里的米制位姿，和高精度那份不能混用。
+  MAP_LAST_POSE_FILE: "./runtime/agibot/map_last_pose.json"
+
+# ---------------------------------------------------------------- 底盘 / 限速 [可调]
+motion:
+  # 手动遥控的最大速度。给底盘的速度会先按这三个值截断，再下发。
+  LIN_MAX: 1.0              # [可调] m/s，前进/后退最大线速度
+  VY_MAX: 1.0               # [可调] m/s，横向平移最大速度（全向底盘才有意义）
+  ANG_MAX: 2.0              # [可调] rad/s，原地转向最大角速度（≈115°/s）
+  NAV_SPEED_DEFAULT: 0.4    # [可调] m/s，导航速度的默认值（网页上可改）
+  NAV_SPEED_MIN: 0.1        # [可调] m/s，导航速度滑杆的下限
+
+# ---------------------------------------------------------------- 厂家导航参数文件
+vendor:
+  # 导航进程的配置文件：改完要重启导航才完全生效（见 avoidance.py 的重启逻辑）。
+  # 厂家在 controller_server.yaml 里用 ${yaml:../common/xxx.yaml} 引用真正的参数文件，
+  # 实测 MPPIControllerOmni 读的是 mppi_controller_omni_box.yaml。以前写死一份清单，
+  # 里面没有它，限速全改到没人加载的文件上，这是"调了没反应"的根因。
+  # 现在 tuning.nav_param_files() 直接解析引用；下面是解析失败时的兜底清单。
+  NAV_PARAMS_DIR: "/home/agi/app/bin/navigation/share/bringup/params"
+  CONTROLLER_SERVER_YAML: "${NAV_PARAMS_DIR}/common/controller_server.yaml"
+  NAV_PARAM_FILES:
+    - "${NAV_PARAMS_DIR}/common/mppi_controller_omni_box.yaml"
+    - "${NAV_PARAMS_DIR}/common/mppi_controller_omni.yaml"
+    - "${NAV_PARAMS_DIR}/common/mppi_controller_to_free.yaml"
+    - "${NAV_PARAMS_DIR}/common/mppi_controller_3d.yaml"
+  # 到点容差用官方默认（稳定约 1.5cm / 控制器约 5cm），不再写自定义停半径。
+  # 这两个文件只用于「确认没被改坏」，不往里写自己的值。
+  GOAL_TOL_FILES:
+    - "${NAV_PARAMS_DIR}/common/stabilization_controller.yaml"
+    - "${NAV_PARAMS_DIR}/common/controller_server.yaml"
+  # 末端对齐（StabilizationController）**也要限速**。
+  # 它是 BT 里 MPPI 之后那一段：MPPI 到点容差 10cm，剩下这几厘米由它挪到位。
+  # 出厂 vx_max 是 1.0（target 版 1.5），比导航限速大 10 倍 —— 现场"末尾冲位"
+  # 就是它：0.1 m/s 走完全程，最后 5cm 突然 1.0 m/s 冲过去。
+  STAB_PARAM_FILES:
+    - "${NAV_PARAMS_DIR}/common/stabilization_controller.yaml"
+    - "${NAV_PARAMS_DIR}/common/stabilization_controller_odom.yaml"
+    - "${NAV_PARAMS_DIR}/common/stabilization_controller_target.yaml"
+  # 末端对齐的**绝对上限**（m/s）：不管导航速度调到多少，最后这几厘米都用这个速度。
+  # 太小会让"差 2cm"磨很久，太大就冲位。0.15 约等于 0.15s 走完 2cm。
+  GOAL_ALIGN_VX: 0.15       # [可调] m/s
+
+# ---------------------------------------------------------------- 地图库 / 栅格
+map:
+  GRID_DIR: "/home/agi/app/data/grid_map"                   # 官方栅格地图目录（机器人上）
+  GRID_INFO: "${GRID_DIR}/grid_map_info.txt"                # 栅格分辨率/原点信息
+  GRID_TRAJ: "${GRID_DIR}/trajectories.txt"                 # 建图轨迹（备用，坐标对不上）
+  GRID_COLOR_PNG: "${GRID_DIR}/occupancy_map_color.png"     # 网页底图
+  # 点云预览的默认栅格分辨率。实测普通图和 HD 图都是 0.05，读不到地图时用它兜底。
+  GRID_RES_DEFAULT: 0.05
+  MAP_DB_URI: "file:/data/dlb/dlb.db?mode=ro"               # 地图点位的 sqlite 库，只读打开
+  SQLITE3: "/usr/bin/sqlite3"    # app/bin 里那个自带旧版 libsqlite，跟库版本对不上
+  TAGLOC_PATTERN: "tagloc_state_machine"   # launcher 会把它拉起来，杀掉就算重启
+
+# ---------------------------------------------------------------- 打点安全距离 [可调]
+points:
+  # 车身 footprint 半长 0.386 / 半宽 0.293，外接半径 ≈0.48m。离障碍不到 0.5m 打点，
+  # 车开过去时局部控制器会把所有采样轨迹判成碰撞，直接报 No valid control sequence。
+  POINT_CLEAR_MIN: 0.5      # [可调] m，打点时点离障碍的最小距离，低于它任务栏会提醒
+  POINT_CLEAR_SCAN: 1.2     # [可调] m，算「最近障碍距离」时向外搜多大的范围
+
+# ================================================================ 二次微调
+# [可调]，最常动的一段。这一次是一整套东西，**所有旋钮都在这里，别的地方没有**：
+#   到点监控（_start_arrive_watch）负责发现"官方停下了但还没到位/还没摆正"，
+#   微调（_micro_adjust）负责抢底盘、20Hz 闭环把它挪到位。
+# 背景：官方 normal_navi 的到点判定是 5cm（SimpleGoalChecker），MPPI 在点附近又收敛
+# 不了，实测常停在 5~15cm；航向更差，停下时车常常是斜的。
+#
+# 调参速查（按"最常想改的"排序）：
+#   补位太慢 / 想更快到位   → MICRO_SPEED_MAX ↑（上限）、MICRO_GAIN ↑
+#   停下后等太久才动        → ARRIVE_PROGRESS_S ↓
+#   到点精度不够            → ARRIVE_XY ↓、MICRO_YAW_TOL ↓
+#   该补却不补（车不动）    → 先看 /tmp/nav_hmi_trace.log 的 "补不了" 原因，
+#                             对应 MICRO_FALLBACK ↑ / MICRO_CLEAR_MIN ↓
+#   到位了还在来回蹭        → MICRO_GAIN ↓、MICRO_SPEED_MAX ↓
+#   转头太猛 / 甩            → MICRO_YAW_MAX ↓、MICRO_YAW_GAIN ↓
+micro:
+  # ---- 0) 总开关：关掉就完全不补位，只看官方规划器自己走到哪 ----
+  # 关掉之后 Two 入口都退化成"什么都不做"：
+  #   · 到点监控发现差几厘米 → 只记录，不抢底盘（_start_arrive_watch）
+  #   · 规划器报"算不出轨迹" → 直接失败，不自己挪（_fallback_micro）
+  # 用途：验收官方规划器的真实到点精度，或者对比"有/没有补位"的差别。
+  # 网页上的开关改的是运行时值（state._micro），立即生效，不用重启进程；
+  # 这里只是**开机默认值**，网页切过之后会存到 micro.json，下次开机按存的来。
+  MICRO_ENABLED: false       # [可调] false=完全不做二次微调
+  # ---- 1) 补位范围：差多远之内才由我们自己挪过去 ----
+  # 官方正常停下（差 5~15cm）和"规划器直接放弃"是两种情况，给的范围不一样。
+  MICRO_MAX: 0.50           # [可调] m，官方正常停下时的补位范围；超过它说明是导航没到，不补
+  # 官方直接报"算不出可行轨迹"时（近点、侧后方的点，MPPI 一条合法轨迹都算不出来），
+  # 把兜底补位范围放大到这个值。底盘是全向的（vx/vy 都能直接给），绕开规划器自己挪过去。
+  # 现在补位前会检查整段直线的空位（见 points._segment_clear），所以范围可以放宽一点；
+  # 实测失败的"车屁股后面的点"常常在 0.7m 左右，0.6 刚好卡在边界上。
+  MICRO_FALLBACK: 0.80      # [可调] m，规划器放弃时最多补多远（也是到点监视补位的上限）
+
+  # ---- 2) 平移快慢：速度 = MICRO_GAIN × 剩余距离，再夹在 [MIN, MAX] 之间 ----
+  # 例：剩 10cm、GAIN=1.0 → 想给 10cm/s，但被 MAX 卡到 12cm/s 以下；实际从 12cm/s 起步。
+  MICRO_GAIN: 0.7           # [可调] 调大=起步更狠；车冲过头再退回来就调小（0.6~1.0）
+  MICRO_SPEED_MIN: 0.025    # [可调] m/s，速度下限；低于它底盘可能压根不动
+  MICRO_SPEED_MAX: 0.16     # [可调] m/s，**最常改的一项**：补位时的最高速度。
+                            # 0.08 太慢（10cm 要挪 1.3s，看着慢半拍）；0.12 约 0.8s。
+                            # 还嫌慢可以到 0.15，但超过 0.15 容易冲过头。
+  # ---- 3) 超时：单段最多走多久，超时就放弃（不是到点总超时，那个在下面） ----
+  MICRO_TIMEOUT_S: 6.0      # [可调] s，位置段最多补多久，超时就放弃
+
+  # ---- 4) 航向：位置到了还要摆正，否则"到位了但斜着" ----
+  # 微调不能只挪位置：normal_navi 停下后航向常常还差几十度，车是"到位了但斜着"。
+  # 航向能力：角速度下限 0.06rad/s，20Hz 每拍只转 0.17°，所以容差有多大就基本停在多大。
+  # 3.4°→2°后实测残差从 3.5° 收到 2° 左右，再往下就没意义了（位姿本身抖动 ~0.5°）。
+  MICRO_YAW_TOL: 0.035      # [可调] rad ≈2°，航向残差要收到这个范围内才算摆正
+  MICRO_YAW_GAIN: 0.8       # [可调] 角速度 = 增益 × 航向残差（1/s）
+  MICRO_YAW_MAX: 0.25        # [可调] rad/s ≈23°/s，收尾转向限速，太快会甩
+  MICRO_YAW_TIMEOUT_S: 5.0  # [可调] s，摆航向段最多转多久
+  # 摆航向时车身绕中心转，可能把位置带偏；超过这个就退回位置段重新贴一下。
+  MICRO_YAW_DRIFT: 0.08     # [可调] m，摆航向时允许的位置漂移；调大更宽容但终点更歪
+  # 微调时点旁边至少要留这么多空：膨胀已降到 0.30，车身半宽 0.293，
+  # 留 0.32 就够挪过去；以前卡 0.5，靠边的点一律不给补位。
+  MICRO_CLEAR_MIN: 0.32     # [可调] m，点离障碍小于它就不补位（会蹭墙）
+
+  # ---- 5) 到位容差 & 卡住判定：什么时候算"到了"、什么时候算"官方卡住了" ----
+  # 官方导航本身是两段式：
+  #   1) MPPIController 到点，SimpleGoalChecker 容差 5cm（实测 4.98cm）
+  #   2) StabilizationController 再做末端对齐（实测 1.35cm）→ TO_PARKING 摆轮
+  # 所以这几步都别插手，我们只在"它卡住/算不出轨迹"时兜底。
+  # 日志证据：17:16:07 SimpleGoalChecker position reached (0.0498, -0.0184)
+  #          → stabilization_controller align 0th completed, error in map: 0.0135
+  # 微调每拍只走 ~1.2mm（下限 2.5cm/s × 50ms），所以容差设多少就基本停在多少。
+  # 3cm 时实测残差 2.2~2.8cm；收到 2cm 后实测 1.5~2cm，再小就会被位姿抖动吃掉（±5mm）。
+  ARRIVE_XY: 0.02           # [可调] m，我们自己认的到点容差（官方是 5cm，比它严）
+  # 高精度导航（tagloc）没有我们的末端微调，到点精度就是厂家那个 5cm。
+  # 拿 ARRIVE_XY=2cm 去判会把正常到位判成失败，所以高精度单独用一个宽松容差。
+  HD_ARRIVE_XY: 0.05        # [可调] m，高精度模式下判"到没到"的容差
+  # tagloc 在导航刚结束时会断供 1~2 秒位姿（现场 18:19:08 就抖了一下）。
+  # 量到最后位置时最多等这么久，别拿"读不到"当"没到位"。
+  HD_POSE_WAIT: 5.0         # [可调] s，量距离时等位姿恢复的上限
+  # 【这是"卡多少秒就切"那个参数】
+  # 车停下后，多久还没动静就认定"官方卡住了"，交给我们补位。
+  # "有动静"= 下面任一条成立（官方正常跑时总会占一条，所以不会被抢走）：
+  #   · 离目标又近了 1cm
+  #   · 位置挪了 2cm（从上次"有动静"那一刻算起，位姿抖 ±5mm 不会误算成在动）
+  #   · 航向转了 5.7°（官方原地摆航向时会满足这条）
+  # 实际时间线：车停住 → 0.8s 判定 → 0.2s 等底盘释放 → 开始动，合计约 1s。
+  # 想更连贯可以调到 0.5；**别低于 0.3**，官方正常减速那一下会被误抢底盘。
+  ARRIVE_PROGRESS_S: 6    # [可调] s，「卡住」判定时间 = 停住到开始补位的等待
+  ARRIVE_TIMEOUT_S: 180.0   # [可调] s，单个点的总超时，到点后就停下补位
+
+# ================================================================ 被挡住时自动续跑
+# 现场问题（2026-11-02）：有人挡在路径上，2D 动态障碍层把路堵死后，厂家 BT 会
+# 按 BtRecovery number_of_retries=5 重试，**重试完就把任务判失败（state=9）**，
+# 而且 delay 很短（几百毫秒~2s）。等人走开，车早就已经"任务结束"了，杵在原地
+# 不动，必须手动重新指一次点。
+#
+# 厂家那套改不了（BT 里 patience_exceeded 直接 AlwaysFailure，不给恢复），
+# 所以在 nav_hmi 侧接管：发现"任务结束了但还没到点"，等一会儿把同一个点重发一次。
+# 只要人走开、路径恢复，下一次重发就能接着走完。
+resume:
+  # 总开关。关掉就退回老行为（任务一结束就停在原地）。
+  #
+  # 【2026-11-03 临时关闭 — 隔离实验，不是修复】
+  # 现场现象：避障触发停车之后，车又自己动起来并朝障碍物开过去。用户要求先把
+  # 这整套"二次执行"摘掉，用纯厂家的行为复现一次避障失灵，先把变量减到一个。
+  # 关掉后行为：被挡住 → 立刻报失败并停在原地，不重发、不补位（MICRO_ENABLED
+  # 本来就是 false）。这样"停还是不停""绕还是撞"就完全由厂家 MPPI 决定，
+  # 我们这边不掺和，便于判断问题到底在厂家侧还是在我们侧。
+  # 排查完要恢复就改回 true（其余 RESUME_* 参数保持原值即可）。
+  RESUME_ON_BLOCK: true    # [可调] false=不自动续跑
+  # 每次重发前等多久。太短会在人还没走开时反复重发（每次都堵），
+  # 太长则人走开了车还傻等。3s 实测够人侧身让开。
+  RESUME_WAIT_S: 3.0        # [可调] s，两次重发之间的间隔
+  # 重发次数上限。12 次 × 3s ≈ 36s，够一个人慢慢走过；再多就该人来处理了
+  # （可能真被货架/墙堵死，一直重发只是耗电）。
+  RESUME_MAX_TRIES: 12      # [可调] 最多重发几次
+  # 只有"离目标还远"才值得重发：已经差不到 20cm 交给二次微调/官方收尾就行，
+  # 为了 10cm 反复重发反而会把车重新拽起来跑。
+  RESUME_MIN_DIST: 0.20     # [可调] m，离目标小于这个距离就不重发
+  # 总时间预算：从第一次被挡开始算，超过就放弃（避免无限循环）。
+  RESUME_BUDGET_S: 90.0     # [可调] s，总共最多耗多久
+
+# ------------------------------------------------------- 重发前的前向校验（安全闸）
+# 现场事故（2026-11-03）：人站车前，官方停了一下（避障生效），随后本程序把同一个
+# 目标又发了一次，车直接朝人开了过去。原因是**重发会清掉厂家自己的停车状态**，
+# 而重发之后能不能看见人只剩两路感知，两路都靠不住：
+#   · mppi_cost_critic 读 costmap.yaml（map_type 0），动态障碍只有 freespace 点云，
+#     **实测 1.0m 以内会把人整段删掉**（前雷达 0.90m，freespace 报 1.70m，10 帧全错）；
+#   · mppi_pedestrian_obstacles_critic（唯一的见人就停）只写在
+#     mppi_controller_omni_box.yaml 里，而 BT 的 ControllerThread 用的是
+#     MPPIController → mppi_controller_omni.yaml，**这份根本没有这个 critic**。
+# 所以这里自己读前雷达原始点算一遍，被挡住就不发。只拦重发，不影响正常导航。
+guard:
+  # 2026-11-03 晚实测：修复 urdf/幽灵球后厂家感知已能看到车前 0.5~1.2m 的障碍，
+  # 临时关掉这层，验证"重发会不会直接撞过去"。要恢复就把下面改回 true。
+  GUARD_ON: false           # [可调] false=不做前向校验（不建议）
+  # 距离是**从 base_link 原点（车体中心）算**的，不是从车头外壳。
+  # 车体中心到车头外沿 0.386m，所以 1.50m ≈ 车头前 1.11m。
+  # 阈值取 1.50 是按分工算的：freespace 点云在 1.57m（中心距）以内会丢人
+  # ——即前雷达 1.4m 左右开始不可靠——这一段正好由这层兜住；再往外厂家自己看得见。
+  # 取太小兜不住人（人站在 1.0m 处时，点云已经瞎了）；取太大则贴墙的目标
+  # 会一直被拦着不让重发。
+  GUARD_STOP_DIST: 1.50     # [可调] m，车头 ±30° 走廊内近于这个距离就不重发
+  # 前雷达多久没数据就算"不可信"。不可信时按有障碍处理（宁可不动）。
+  GUARD_STALE_S: 1.0        # [可调] s
+  GUARD_STALE_BLOCK: true   # [可调] true=没数据时也不许重发（fail-safe）
+  # 整帧点数少于这个数就认为这一帧是坏的（驱动抽风/传感器掉线），
+  # 不能当成"车头没人"。正常一帧两万点上下，200 只是兜底。
+  GUARD_MIN_FRAME_POINTS: 200   # [可调]
+
+# ---------------------------------------------------------------- 缓存有效期（一般别动）
+cache:
+  # 网页每 80ms 轮询一次 /api/state，每个字段都去问一遍 GDK 会卡死，所以分层缓存。
+  TASK_CACHE_TTL: 0.15      # s，任务状态缓存（任务状态变化快，必须短）
+  SLAM_CACHE_TTL: 0.2       # s，slam 状态缓存
+  CURR_CACHE_TTL: 1.0       # s，get_curr_pose 缓存；定位本身有 100~300ms 滞后
+  GRID_CACHE_TTL: 20        # s，栅格图/底图缓存（地图不会每帧变）
+  MAPS_CACHE_TTL: 1.0       # s，地图列表缓存
+  MARK_CACHE_TTL: 1.0       # s，建图期位姿缓存
+  LIVE_TTL: 3.0             # s，odom 最新帧超过这么久就当断了
+  CAL_DRIFT_M: 0.8          # m，标定偏差超过它就要重新学一次标定
+
+# ---------------------------------------------------------------- 里程计坐标系（别动，这是实测结论）
+frames:
+  # 实测（三组位姿、含 yaw≈π）：/slam/odom 发的是"里程计系在车体下的位姿"=逆变换，
+  # 也就是地图系位姿 = R(-yaw)·(-p), yaw' = -yaw（见 geometry._odom_to_map）。
+  # 以前把它当"车在里程计系里的位姿"直接画，图标就绕原点翻 180°：建图时遥控全反。
+  # 也不存在"两套坐标"：地图系和 odom 只差这个逆变换，取逆就一致，无需标定。
+  CAL_MAX_TRANSLATION_M: 500.0   # m，标定平移量的合理性上限，超了就是算错了
+
+# ---------------------------------------------------------------- 定位（[可调]）
+localization:
+  # 定位本身有 100~300ms 滞后，一两帧抖不许在两套坐标之间来回切。
+  LOC_SWITCH_HOLD: 1.0      # [可调] s，定位状态切换的滞回时间；调大更稳但切换更迟钝
+  # 置信度下限（和官方平板一致：低于它就算"需要重定位"）
+  LOC_CONF_MIN: 1           # [可调] 置信度门限，官方给的是 0~100
+
+# ---------------------------------------------------------------- 定位漂移保护（[可调]）
+drift:
+  # 车静止（车体速度≈0）时位姿却在跑 = 底盘定位在漂，不是车在动。
+  # 实测漂了 5.8m 还一路画到图外，最后冻在垃圾点上。这里直接不信它、钉住上次可信值。
+  STILL_V: 0.03             # [可调] m/s，判定"车没动"的车体线速度阈值
+  STILL_W: 0.06             # [可调] rad/s，同上（角速度）
+  # m。实测车静止时底盘定位会隔几十秒跳一次 0.19~0.45m（odom 的 body 速度却≈0），
+  # 一跳就把车"送进"膨胀区，MPPI 随即报 No valid control sequence。所以阈值必须比这个跳幅小。
+  DRIFT_XY: 0.12            # [可调] m，允许的正常修正量；超过就当定位漂移，钉住旧值
+  # 物理上限：网页限速最高 1.0 m/s，位移速率超过这个值一定是定位跳变，不是车在跑。
+  # 漂移时 odom 的 body 速度也会一起虚高（实测 -1.26,-1.13 m/s），所以不能只看"车没动"。
+  DRIFT_MAX_SPEED: 1.6      # [可调] m/s，位移速率超过它就当跳变，一律不信
+  # 收敛解除：真漂移是**持续**变化，而"车走完一段后位姿才追上"只是跳一次就稳定。
+  # 实测 18:43 那次：车走到 0.39,0.49 就稳住了（车体速度≈0，curr 几十秒纹丝不动），
+  # 但 _last_good 还卡在 0.008,-0.061，每帧都算 0.67m 跳变 → 判漂 → 永远不更新 _last_good
+  # → 自我维持死锁，goto 一直被拒（实测连拒 23 次）。所以必须留一个出口:
+  # curr 以 SETTLE_XY 以内稳住 SETTLE_SEC 秒，就当定位已收敛，接受它。
+  DRIFT_SETTLE_XY: 0.05     # [可调] m，稳定判据的单向位移容差
+  DRIFT_SETTLE_SEC: 3.0     # [可调] s，稳定这么久才认，太短会被慢速漂移骗过去
+  # 地图系坐标的绝对上限。真地图就一栋楼，几百米顶天；开机那一两帧 SLAM 还没收敛时
+  # get_curr_pose 会吐 x=25561 这种没意义的数，绝不能当"续定位基线"存盘。
+  MAP_POSE_ABS_LIMIT: 1000.0  # [可调] m，|x| 或 |y| 超过它就不认这个位姿
