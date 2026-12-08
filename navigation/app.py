@@ -11,7 +11,6 @@ from typing import Any, Dict, List, Optional
 from navigation.config import load_config
 from navigation.http_app import create_app
 from navigation.http_server import UvicornHttpServer
-from navigation.ros_face import RosStatusBridge
 from navigation.service import NavigationService
 from navigation.request_store import with_runtime_store
 
@@ -24,6 +23,7 @@ class NavigationApp:
         self.service = NavigationService(with_runtime_store(config))
         http_cfg = config.get("http") or {}
         self.host = str(http_cfg.get("host") or "0.0.0.0")
+        self.port = int(http_cfg["port"]) if "port" in http_cfg else 8001
         self.api = create_app(self.service)
         self._http: Optional[UvicornHttpServer] = None
         self._agibot_web = None
@@ -42,7 +42,6 @@ class NavigationApp:
         finally:
             if self._agibot_web is not None:
                 self._stop_agibot_web()
-                self._ros.stop()
             self.service.close()
             close = getattr(self.service.adapter, "close", None)
             if callable(close):
