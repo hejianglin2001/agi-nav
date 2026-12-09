@@ -106,6 +106,17 @@ def _migrate_legacy_state():
             shutil.copyfile(src, dest)
         except OSError:
             continue
+    # 点位名字的旁路文件和坐标标记放在同一目录，旧目录里有就补上，不覆盖。
+    frame = globals().get("POINTS_FRAME_FILE")
+    if isinstance(frame, str):
+        dest = os.path.join(os.path.dirname(frame), "point_names.json")
+        src = os.path.join(legacy, "point_names.json")
+        if not os.path.exists(dest) and os.path.isfile(src):
+            try:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                shutil.copyfile(src, dest)
+            except OSError:
+                pass
     # sudo 密码也一起搬。缺了它的后果是"避障/3D 开关点了没反应"：_restart_pnc()
     # 拿不到密码就起不了 sudo kill，配置改了但不生效，而且只在 trace 里留一行。
     if not os.path.exists(os.path.join(ROOT, ".sudo_pass")):
@@ -121,13 +132,17 @@ _migrate_legacy_state()
 
 
 def _sudo_pass():
-    """机器人上 agi 的 sudo 密码就是登录密码。**密码绝不出现在仓库里**：
-    优先取环境变量，其次取仓库根目录下的 .sudo_pass（已在 .gitignore 里）。
+    """机器人上 agi 的 sudo 密码就是登录密码。
+
+    顺序：环境变量、config/agibot.yaml 的 SUDO_PASS、仓库根目录 .sudo_pass。
     """
     for name in ("NAVHMI_SUDO_PASS", "NAV_HMI_SUDO_PASS", "NAV_AGIBOT_SUDO_PASS"):
         value = os.environ.get(name)
         if value:
             return value
+    value = str(_values.get("SUDO_PASS") or "").strip()
+    if value:
+        return value
     try:
         with open(os.path.join(ROOT, ".sudo_pass")) as handle:
             return handle.read().strip()

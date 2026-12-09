@@ -9,7 +9,7 @@ from .. import config
 
 from ..base import state
 from ..base.pngcodec import COLORS, UNKNOWN, _occupancy_png, _png_encode, _png_rows, _png_size
-from .points import _point_names, _stored_xy
+from .points import _label, _point_names, _stored_xy
 from ..base.state import _live, _live_lock, _maps_cache, _png_cache
 from ..base.trace import _trace
 
@@ -63,7 +63,7 @@ def _points(info):
             {
                 "id": guide.id,
                 "type": guide.type,
-                "name": names.get(int(guide.id), ""),
+                "name": names.get(int(guide.id)) or _label(guide),
                 "x": px,
                 "y": py,
                 "yaw": yaw,

@@ -202,6 +202,24 @@ def _point_frame(map_id, guide):
     return "page"
 
 
+def _label(point):
+    """底盘上的点名。name 空着时用 alias.chinese，厂家把显示名放在这个字段。"""
+    text = str(getattr(point, "name", "") or "").strip()
+    if text:
+        return text
+    alias = getattr(point, "alias", None)
+    if alias is None:
+        return ""
+    return str(getattr(alias, "chinese", "") or "").strip()
+
+
+def _stamp_name(point, name):
+    point.name = name
+    alias = getattr(point, "alias", None)
+    if alias is not None and hasattr(alias, "chinese"):
+        alias.chinese = name
+
+
 # ---------------------------------------------------------------- 地图库
 def _stored_update(map_id):
     msg = hmi_map.UpdateMapInfo()
@@ -219,7 +237,7 @@ def _stored_update(map_id):
             point.id = int(guide.id)
             point.type = int(guide.type)
             # 名字也要带上：整张覆盖写回时，漏掉就别把别人起好的点名抹了。
-            point.name = str(getattr(guide, "name", "") or "")
+            _stamp_name(point, _label(guide))
             point.pt.pose.position.x = guide.pt.position.x
             point.pt.pose.position.y = guide.pt.position.y
             point.pt.pose.position.z = guide.pt.position.z
@@ -227,16 +245,38 @@ def _stored_update(map_id):
             point.pt.pose.orientation.y = guide.pt.orientation.y
             point.pt.pose.orientation.z = guide.pt.orientation.z
             point.pt.pose.orientation.w = guide.pt.orientation.w
+    # 库里这份 updated_map_info 经常没有 name。底盘 get_map 的 guide.name 才是系统里的名字，
+    # 空着不补，下一次整表写回会把名字抹掉，页面就只剩「点位几」。
+    if msg.guide_pts and any(not point.name for point in msg.guide_pts):
+        try:
+            info = state._maps.get_map(int(map_id))
+            live = {int(g.id): _label(g) for g in info.guide_pts}
+        except Exception:
+            live = {}
+        for point in msg.guide_pts:
+            if not _label(point):
+                text = live.get(int(point.id), "")
+                if text:
+                    _stamp_name(point, text)
+    # 这次改名之前已经记住的名字也要写进同一条消息。整张覆盖只带当前这一个名字时，
+    # 底盘会把其余点存成空名，pad 地图管理里就显示 unname。
+    for point in msg.guide_pts:
+        if _label(point):
+            continue
+        saved = _point_names_local.get("%s:%s" % (int(map_id), int(point.id)))
+        if saved:
+            _stamp_name(point, saved)
     msg.id = int(map_id)
     return msg
 
 
 def _point_names(map_id):
+    names = {}
     try:
         msg = _stored_update(map_id)
+        names = {int(point.id): _label(point) for point in msg.guide_pts if _label(point)}
     except Exception:
-        return {}
-    names = {int(point.id): point.name for point in msg.guide_pts if point.name}
+        pass
     prefix = "%s:" % int(map_id)
     for key, name in _point_names_local.items():
         if not key.startswith(prefix) or not name:
@@ -259,7 +299,7 @@ def _add_point(map_id, x, y, yaw, name, point_type, frame="page"):
     point = msg.guide_pts.add()
     point.id = (max(item.id for item in msg.guide_pts[:-1]) + 1) if len(msg.guide_pts) > 1 else 1
     point.type = 0
-    point.name = name
+    _stamp_name(point, name)
     # 规划 / get_curr_pose 与网页画面坐标同系。入库直接存这套，不要再翻成 /slam/odom（会镜像）。
     mx, my = float(x), float(y)
     point.pt.header.frame_id = "map"
@@ -322,15 +362,19 @@ def _edit_point(map_id, point_id, name=None, yaw=None):
     if state._map_pub is None:
         raise RuntimeError("地图写入没有就绪")
     want = int(point_id)
-    msg = _stored_update(map_id)
-    gp = next((item for item in msg.guide_pts if int(item.id) == want), None)
-    if gp is None:
-        raise RuntimeError("这张图上没有点 %s（可能刚被别人删过）" % want)
     if name is not None:
         name = str(name).strip()
         if not name:
             raise RuntimeError("点位名称不能为空")
-        gp.name = name
+        _remember_name(map_id, want, name)
+    msg = _stored_update(map_id)
+    gp = next((item for item in msg.guide_pts if int(item.id) == want), None)
+    if gp is None:
+        if name is not None:
+            _forget_name(map_id, want)
+        raise RuntimeError("这张图上没有点 %s（可能刚被别人删过）" % want)
+    if name is not None:
+        _stamp_name(gp, name)
     if yaw is not None:
         # 页面上的角度是地图系。odom 旧点库存的是取反后的角，写回要再反一次。
         store = -float(yaw) if _point_frame_mark(map_id, want) == "odom" else float(yaw)
@@ -339,8 +383,6 @@ def _edit_point(map_id, point_id, name=None, yaw=None):
         gp.pt.pose.orientation.z = math.sin(store / 2.0)
         gp.pt.pose.orientation.w = math.cos(store / 2.0)
     state._map_pub.publish(msg)
-    if name is not None:
-        _remember_name(map_id, want, name)
     _trace("edit_point map=%s id=%s name=%s yaw=%s" % (map_id, want, gp.name, yaw))
     return {"ok": True, "id": want, "name": str(gp.name or ""), "map_id": int(map_id)}
 
@@ -388,9 +430,10 @@ def _load_point_names():
 
 
 def _save_point_names():
+    path = _names_path()
     try:
-        os.makedirs(os.path.dirname(_names_path()), exist_ok=True)
-        json.dump(_point_names_local, open(_names_path(), "w"), ensure_ascii=False)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        json.dump(_point_names_local, open(path, "w"), ensure_ascii=False)
     except OSError as exc:
         _trace("point names save fail err=%s" % exc)
 

@@ -46,6 +46,8 @@ paths:
   # 猜反了目标点会被镜像到原点另一侧（187 的点 2 实测偏 1m，看着就像"图串了"）。
   # nav 启动时把缺的几个文件从这里拷一次，拷过/目标已存在就不动。
   LEGACY_STATE_DIR: "/home/agi/nav_hmi"
+  # agi 的 sudo 密码（就是登录密码）。调参要重启厂家导航，缺了它文件改了也不生效。
+  SUDO_PASS: "1"
   # 普通模式（非高精度）定上时的位姿，同样用途：程序重启后拿它续一地定位。
   # 注意它记的是普通地图坐标系里的米制位姿，和高精度那份不能混用。
   MAP_LAST_POSE_FILE: "./runtime/agibot/map_last_pose.json"

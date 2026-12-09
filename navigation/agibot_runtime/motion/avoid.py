@@ -712,7 +712,7 @@ def _restart_pnc():
         # 没密码时 sudo 只会回 "Sorry, try again"，看不出真实原因。
         # 直接说清楚：文件改了，但进程没重启，所以不生效。
         return {"ok": False, "error": "没配 sudo 密码，导航没重启（改动不生效）："
-                                      "在 nav_hmi 目录放 .sudo_pass 文件，或设 NAVHMI_SUDO_PASS"}
+                                      "在 config/agibot.yaml 写 SUDO_PASS"}
     _stage("正在停厂家导航进程 %s…" % ",".join(str(p) for p in pids))
     try:
         proc = subprocess.run(

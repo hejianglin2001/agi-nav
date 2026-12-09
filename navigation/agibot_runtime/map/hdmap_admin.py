@@ -26,8 +26,7 @@ def _sql(sql):
     """用 sudo 跑一句 sqlite3。库是 root 的，agi 只能读。"""
     if not config.SUDO_PASS:
         raise RuntimeError(
-            "没配 sudo 密码：设环境变量 NAVHMI_SUDO_PASS，"
-            "或在 nav_hmi 目录下放一个 .sudo_pass 文件（内容就是密码，已被 git 忽略）"
+            "没配 sudo 密码：在 config/agibot.yaml 写 SUDO_PASS"
         )
     cmd = [config.SQLITE3, "/data/dlb/dlb.db", sql]
     proc = subprocess.run(
