@@ -100,7 +100,7 @@ map:
   GRID_COLOR_PNG: "${GRID_DIR}/occupancy_map_color.png"     # 网页底图
   # 点云预览的默认栅格分辨率。实测普通图和 HD 图都是 0.05，读不到地图时用它兜底。
   GRID_RES_DEFAULT: 0.05
-  MAP_DB_URI: "file:/data/dlb/dlb.db?mode=ro"               # 地图点位的 sqlite 库，只读打开
+  MAP_DB_URI: "file:/data/dlb/map.db?mode=ro"               # 底盘地图库。点名在 maps.updated_map_info，Pad 读的就是这份
   SQLITE3: "/usr/bin/sqlite3"    # app/bin 里那个自带旧版 libsqlite，跟库版本对不上
   TAGLOC_PATTERN: "tagloc_state_machine"   # launcher 会把它拉起来，杀掉就算重启
 

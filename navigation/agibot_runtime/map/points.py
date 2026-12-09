@@ -245,8 +245,7 @@ def _stored_update(map_id):
             point.pt.pose.orientation.y = guide.pt.orientation.y
             point.pt.pose.orientation.z = guide.pt.orientation.z
             point.pt.pose.orientation.w = guide.pt.orientation.w
-    # 库里这份 updated_map_info 经常没有 name。底盘 get_map 的 guide.name 才是系统里的名字，
-    # 空着不补，下一次整表写回会把名字抹掉，页面就只剩「点位几」。
+    # GDK get_map 的结构里没有 name。名字在 map.db 这份 updated_map_info 上，空了别用 get_map 填。
     if msg.guide_pts and any(not point.name for point in msg.guide_pts):
         try:
             info = state._maps.get_map(int(map_id))
